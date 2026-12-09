@@ -1,7 +1,10 @@
-﻿using YukkuriMovieMaker.Generator;
+using YukkuriMovieMaker.Generator;
 
-[AutoGenLocalizer]
-partial class Texts
+namespace AddShapeEffect
 {
+    [AutoGenLocalizer]
+    partial class Texts
+    {
 
+    }
 }
