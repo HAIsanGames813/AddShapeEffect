@@ -1,7 +1,7 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+		<TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<UseWPF>true</UseWPF>
@@ -34,9 +34,6 @@
 		</Reference>
 		<Reference Include="Vortice.Direct2D1">
 			<HintPath>$(YMM4DirPath)Vortice.Direct2D1.dll</HintPath>
-		</Reference>
-		<Reference Include="Vortice.Direct2D1.Effects">
-			<HintPath>$(YMM4DirPath)Vortice.Direct2D1.Effects.dll</HintPath>
 		</Reference>
 		<Reference Include="Vortice.DirectX">
 			<HintPath>$(YMM4DirPath)Vortice.DirectX.dll</HintPath>

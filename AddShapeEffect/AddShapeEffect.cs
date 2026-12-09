@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
 using YukkuriMovieMaker.Commons;
 using YukkuriMovieMaker.Controls;
@@ -143,7 +143,7 @@ namespace AddShapeEffect
 
         [Display(GroupName = nameof(Texts.Shape), AutoGenerateField = true, ResourceType = typeof(Texts))]
         public IShapeParameter? ShapeParameter { get => shapeParameter; set => Set(ref shapeParameter, value); }
-        IShapeParameter? shapeParameter = new RectangleShapeParameter(null);
+        IShapeParameter? shapeParameter = new RectangleShapeParameter(null!);
 
         [Display(GroupName = nameof(Texts.Shape_effect), ResourceType = typeof(Texts))]
         [VideoEffectSelector(PropertyEditorSize = PropertyEditorSize.FullWidth)]

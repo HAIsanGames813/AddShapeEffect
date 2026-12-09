@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using Vortice.Direct2D1;
 using Vortice.Direct2D1.Effects;
 using YukkuriMovieMaker.Commons;
@@ -26,7 +26,8 @@ namespace AddShapeEffect.ForVideoEffectChain
             inTrans = new AffineTransform2D(devices.DeviceContext);
             inTrans.SetInput(0, empty, true);
             outTrans = new AffineTransform2D(devices.DeviceContext);
-            inTrans.SetInput(0, inTrans.Output, true);
+            using var inOut = inTrans.Output;
+            outTrans.SetInput(0, inOut, true);
             output = outTrans.Output;
         }
 
@@ -69,13 +70,15 @@ namespace AddShapeEffect.ForVideoEffectChain
                 processor.Dispose();
             }
             Chain.Clear();
-            outTrans.SetInput(0, inTrans.Output, true);
+            using var inOut = inTrans.Output;
+            outTrans.SetInput(0, inOut, true);
         }
 
         public void ClearInput()
         {
             inTrans.SetInput(0, empty, true);
-            outTrans.SetInput(0, inTrans.Output, true);
+            using var inOut = inTrans.Output;
+            outTrans.SetInput(0, inOut, true);
 
             foreach (var (_, processor) in Chain)
             {
@@ -101,7 +104,8 @@ namespace AddShapeEffect.ForVideoEffectChain
                 drawDescription.Controllers
                 );
 
-            ID2D1Image image = inTrans.Output;
+            using var inOut = inTrans.Output;
+            ID2D1Image image = inOut;
 
             foreach ((IVideoEffect effect, IVideoEffectProcessor processor) in Chain)
             {

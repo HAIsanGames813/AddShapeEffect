@@ -1,4 +1,4 @@
-﻿using AddShapeEffect.ForVideoEffectChain;
+using AddShapeEffect.ForVideoEffectChain;
 using System.Collections.Immutable;
 using System.Numerics;
 using Vortice.Direct2D1;
@@ -68,6 +68,7 @@ namespace AddShapeEffect
             disposer.Collect(drawingBakeEffect);
 
             Output = outputPassthrough.Output;
+            disposer.Collect(Output);
         }
 
         public DrawDescription Update(EffectDescription effectDescription)
@@ -86,7 +87,11 @@ namespace AddShapeEffect
             ID2D1Image? transformedShapeImage = null;
             DrawDescription descAfterChain = effectDescription.DrawDescription;
 
-            if (currentInput == null) return effectDescription.DrawDescription;
+            if (currentInput == null)
+            {
+                outputPassthrough.SetInput(0, null, true);
+                return effectDescription.DrawDescription;
+            }
 
             var currentInputBounds = devices.DeviceContext.GetImageLocalBounds(currentInput);
 
@@ -131,19 +136,29 @@ namespace AddShapeEffect
                 drawingBakeEffect.Update(effectDescription with { DrawDescription = descAfterChain });
                 ID2D1Image bakedShapeImage = drawingBakeEffect.Output;
 
-                var shapeBounds = devices.DeviceContext.GetImageLocalBounds(shapeOutputImage);
+                var bakedBounds = devices.DeviceContext.GetImageLocalBounds(bakedShapeImage);
+                bool bakedBoundsValid =
+                    float.IsFinite(bakedBounds.Left) && float.IsFinite(bakedBounds.Right) &&
+                    float.IsFinite(bakedBounds.Top) && float.IsFinite(bakedBounds.Bottom);
 
+                var rawBounds = bakedBoundsValid ? bakedBounds : devices.DeviceContext.GetImageLocalBounds(shapeOutputImage);
                 bool boundsValid =
-                    float.IsFinite(shapeBounds.Left) && float.IsFinite(shapeBounds.Right) &&
-                    float.IsFinite(shapeBounds.Top) && float.IsFinite(shapeBounds.Bottom);
+                    float.IsFinite(rawBounds.Left) && float.IsFinite(rawBounds.Right) &&
+                    float.IsFinite(rawBounds.Top) && float.IsFinite(rawBounds.Bottom);
 
-                float shapeWidth = boundsValid ? Math.Max(1f, shapeBounds.Right - shapeBounds.Left) : 1f;
-                float shapeHeight = boundsValid ? Math.Max(1f, shapeBounds.Bottom - shapeBounds.Top) : 1f;
-                float shapeCenterX = boundsValid ? (shapeBounds.Left + shapeBounds.Right) / 2f : 0f;
-                float shapeCenterY = boundsValid ? (shapeBounds.Top + shapeBounds.Bottom) / 2f : 0f;
+                float shapeWidth = boundsValid ? Math.Max(1f, rawBounds.Right - rawBounds.Left) : 1f;
+                float shapeHeight = boundsValid ? Math.Max(1f, rawBounds.Bottom - rawBounds.Top) : 1f;
+                float shapeCenterX = boundsValid ? (rawBounds.Left + rawBounds.Right) / 2f : 0f;
+                float shapeCenterY = boundsValid ? (rawBounds.Top + rawBounds.Bottom) / 2f : 0f;
 
-                float inputWidth = currentInputBounds.Right - currentInputBounds.Left;
-                float inputHeight = currentInputBounds.Bottom - currentInputBounds.Top;
+                bool inputBoundsValid =
+                    float.IsFinite(currentInputBounds.Left) && float.IsFinite(currentInputBounds.Right) &&
+                    float.IsFinite(currentInputBounds.Top) && float.IsFinite(currentInputBounds.Bottom);
+
+                float inputLeft = inputBoundsValid ? currentInputBounds.Left : 0f;
+                float inputRight = inputBoundsValid ? currentInputBounds.Right : 0f;
+                float inputTop = inputBoundsValid ? currentInputBounds.Top : 0f;
+                float inputBottom = inputBoundsValid ? currentInputBounds.Bottom : 0f;
 
                 var x = (float)item.X.GetValue(Frame, length, FPS);
                 var y = (float)item.Y.GetValue(Frame, length, FPS);
@@ -165,19 +180,19 @@ namespace AddShapeEffect
                 float baseL = x - baseHalfWidth;
                 float baseR = x + baseHalfWidth;
 
-                float targetL = item.PinLeft ? (-inputWidth / 2f + leftMargin) : baseL;
-                float targetR = item.PinRight ? (inputWidth / 2f - rightMargin) : baseR;
+                float targetL = (item.PinLeft && inputBoundsValid) ? (inputLeft + leftMargin) : baseL;
+                float targetR = (item.PinRight && inputBoundsValid) ? (inputRight - rightMargin) : baseR;
 
                 float finalWidth = targetR - targetL;
-                float finalScaleX = (shapeWidth > 0) ? (finalWidth / shapeWidth) : 0;
+                float finalScaleX = (shapeWidth > 0) ? (finalWidth / shapeWidth) : 0f;
                 float offsetX = (targetL + targetR) / 2f;
 
                 float baseHalfHeight = (shapeHeight / 2f) * zoomYItem * zoomItem;
                 float baseT = y - baseHalfHeight;
                 float baseB = y + baseHalfHeight;
 
-                float targetT = item.PinTop ? (-inputHeight / 2f + topMargin) : baseT;
-                float targetB = item.PinBottom ? (inputHeight / 2f - bottomMargin) : baseB;
+                float targetT = (item.PinTop && inputBoundsValid) ? (inputTop + topMargin) : baseT;
+                float targetB = (item.PinBottom && inputBoundsValid) ? (inputBottom - bottomMargin) : baseB;
 
                 float finalHeight = targetB - targetT;
                 float finalScaleY = (shapeHeight > 0) ? (finalHeight / shapeHeight) : 0;
@@ -186,6 +201,9 @@ namespace AddShapeEffect
                 if (item.InvertX) finalScaleX *= -1f;
                 if (item.InvertY) finalScaleY *= -1f;
 
+                if (MathF.Abs(finalScaleX) < 0.0001f) finalScaleX = finalScaleX < 0f ? -0.0001f : 0.0001f;
+                if (MathF.Abs(finalScaleY) < 0.0001f) finalScaleY = finalScaleY < 0f ? -0.0001f : 0.0001f;
+
                 Matrix4x4 center = Matrix4x4.CreateTranslation(-shapeCenterX, -shapeCenterY, 0f);
                 Matrix4x4 scale = Matrix4x4.CreateScale(finalScaleX, finalScaleY, 1.0f);
                 Matrix4x4 rotXMat = Matrix4x4.CreateRotationX((float)MathHelper.ToRadians(rotX));
@@ -193,9 +211,10 @@ namespace AddShapeEffect
                 Matrix4x4 rotZMat = Matrix4x4.CreateRotationZ((float)MathHelper.ToRadians(rotZ));
 
                 float cameraDistance = 1000.0f;
+                float clampedZ = Math.Min(z, cameraDistance - 1.0f);
                 Matrix4x4 perspective = Matrix4x4.Identity;
                 perspective.M34 = -1.0f / cameraDistance;
-                Matrix4x4 translation = Matrix4x4.CreateTranslation(offsetX, offsetY, z);
+                Matrix4x4 translation = Matrix4x4.CreateTranslation(offsetX, offsetY, clampedZ);
 
                 Matrix4x4 finalTransform = center * scale * rotXMat * rotYMat * rotZMat * translation * perspective;
 
@@ -205,7 +224,10 @@ namespace AddShapeEffect
                 var mode = item.IsDot ? Transform3DInterpolationMode.NearestNeighbor : Transform3DInterpolationMode.Linear;
                 transformEffect.SetValue((int)Transform3DProperties.InterpolationMode, mode);
 
-                opacityEffect.SetInput(0, transformEffect.Output, true);
+                using (var transformOut = transformEffect.Output)
+                {
+                    opacityEffect.SetInput(0, transformOut, true);
+                }
                 opacityEffect.SetValue(0, opacityItem);
 
                 transformedShapeImage = opacityEffect.Output;
@@ -219,10 +241,20 @@ namespace AddShapeEffect
             if (item.IsClippingEnabled && compositeInput1 != null)
             {
                 alphaMaskEffect.SetInput(0, compositeInput1, true);
-                alphaMaskEffect.SetInput(1, inputTransformEffect.Output, true);
+                using (var inputOut = inputTransformEffect.Output)
+                {
+                    alphaMaskEffect.SetInput(1, inputOut, true);
+                }
+                compositeInput1.Dispose();
                 compositeInput1 = alphaMaskEffect.Output;
             }
+            else
+            {
+                alphaMaskEffect.SetInput(0, null, true);
+                alphaMaskEffect.SetInput(1, null, true);
+            }
 
+            using var inputTransformOut = inputTransformEffect.Output;
             if (compositeInput1 != null)
             {
                 bool drawShapeInFront;
@@ -240,31 +272,30 @@ namespace AddShapeEffect
                     drawShapeInFront = !item.IsBack;
                 }
 
-                ID2D1Image bg = drawShapeInFront ? inputTransformEffect.Output : compositeInput1;
-                ID2D1Image fg = drawShapeInFront ? compositeInput1 : inputTransformEffect.Output;
+                ID2D1Image bg = drawShapeInFront ? inputTransformOut : compositeInput1;
+                ID2D1Image fg = drawShapeInFront ? compositeInput1 : inputTransformOut;
                 var blendMode = item.BlendMode;
                 if (blendMode.IsCompositionEffect())
                 {
                     compositeEffect.Mode = blendMode.ToD2DCompositionMode();
                     compositeEffect.SetInput(0, bg, true);
                     compositeEffect.SetInput(1, fg, true);
-                    var composited = compositeEffect.Output;
+                    using var composited = compositeEffect.Output;
                     outputPassthrough.SetInput(0, composited, true);
-                    composited.Dispose();
                 }
                 else
                 {
                     blendEffect.Mode = blendMode.ToD2DBlendMode();
                     blendEffect.SetInput(0, bg, true);
                     blendEffect.SetInput(1, fg, true);
-                    var blended = blendEffect.Output;
+                    using var blended = blendEffect.Output;
                     outputPassthrough.SetInput(0, blended, true);
-                    blended.Dispose();
                 }
+                compositeInput1.Dispose();
             }
             else
             {
-                outputPassthrough.SetInput(0, inputTransformEffect.Output, true);
+                outputPassthrough.SetInput(0, inputTransformOut, true);
             }
             return effectDescription.DrawDescription;
         }
@@ -294,14 +325,12 @@ namespace AddShapeEffect
         {
             disposer.Dispose();
             chain.Dispose();
-            inputTransformEffect.Dispose();
         }
 
         public void SetInput(ID2D1Image? input)
         {
             currentInput = input;
             inputTransformEffect.SetInput(0, input, true);
-            chain.SetInput(input);
             currentEffects = item.Effects;
             chain.UpdateChain(currentEffects);
         }
